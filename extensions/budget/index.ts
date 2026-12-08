@@ -1,8 +1,8 @@
 // Budget estimator.
 // Estimates EUR spend from token usage on this machine and shows it in the footer:
-//   ~€ m ▰▱▱… 25/500 │ d ▰▰▱ 18/25  w ▰▱▱ 24/125 · s 3.60
-// The monthly budget is the headline. Day and week are guardrails: pacing limits you set
-// yourself, not provider limits.
+//   ~€ m ▰▱▱… 252/500 │ d ▰▰▱ 18/17  w ▰▱▱ 24/83 · s 3.60
+// The monthly budget is the headline. Day and week have no limit of their own: their target
+// is the pace that keeps the month within budget, (€ left this month) ÷ (days left) per day.
 //
 // Configuration: ~/.pi/agent/budget.json (optional). Missing or invalid values fall back
 // to the defaults below. The file is re-read on each session start and each assistant reply.
@@ -31,7 +31,7 @@ interface Price {
 }
 
 interface BudgetConfig {
-	limits: { dailyEur: number; weeklyEur: number; monthlyEur: number };
+	limits: { monthlyEur: number };
 	rolloutDate: string; // YYYY-MM-DD, UTC. Spend before this date is ignored.
 	weeklyResetDay: string; // sunday..saturday, 00:00 UTC
 	prices: Record<string, Price>; // EUR per 1M tokens, keyed by model id
@@ -40,7 +40,7 @@ interface BudgetConfig {
 // Generic defaults. Put real limits and prices in budget.json (see budget.example.json);
 // that file is machine-specific and not committed.
 const DEFAULT_CONFIG: BudgetConfig = {
-	limits: { dailyEur: 10, weeklyEur: 50, monthlyEur: 150 },
+	limits: { monthlyEur: 150 },
 	rolloutDate: "2000-01-01",
 	weeklyResetDay: "monday",
 	prices: {},
@@ -84,7 +84,7 @@ function loadConfig(): LoadResult {
 
 	const limits = data.limits as Record<string, unknown> | undefined;
 	if (limits && typeof limits === "object") {
-		for (const key of ["dailyEur", "weeklyEur", "monthlyEur"] as const) {
+		for (const key of ["monthlyEur"] as const) {
 			if (limits[key] === undefined) continue;
 			if (isNumber(limits[key])) config.limits[key] = limits[key];
 			else problems.push(`limits.${key} must be a number >= 0; using default`);
@@ -201,19 +201,38 @@ function computeTotals(config: BudgetConfig, sessionId: string): Totals {
 	const dStart = dayStart(now);
 	const wStart = weekStart(now, config.weeklyResetDay);
 	const mStart = monthStart(now);
-	const { dailyEur, weeklyEur, monthlyEur } = config.limits;
+	const monthSpent = sumSince(records, Math.max(mStart, rollout));
+	const monthlyEur = config.limits.monthlyEur;
+	// Pace: what can still be spent per day to stay within the month, counting today.
+	const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+	const daysLeft = daysInMonth - now.getUTCDate() + 1;
+	const dailyPace = Math.max(0, monthlyEur - monthSpent) / daysLeft;
 	return {
 		// Ordered month, day, week: the footer leads with the first entry.
 		periods: [
 			{
 				key: "m",
 				label: "Month",
-				spent: sumSince(records, Math.max(mStart, rollout)),
+				spent: monthSpent,
 				limit: monthlyEur,
 				resetsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
 			},
-			{ key: "d", label: "Day", spent: sumSince(records, Math.max(dStart, rollout)), limit: dailyEur, resetsAt: dStart + DAY_MS },
-			{ key: "w", label: "Week", spent: sumSince(records, Math.max(wStart, rollout)), limit: weeklyEur, resetsAt: wStart + 7 * DAY_MS },
+			{
+				key: "d",
+				label: "Day",
+				spent: sumSince(records, Math.max(dStart, rollout)),
+				limit: dailyPace,
+				pace: true,
+				resetsAt: dStart + DAY_MS,
+			},
+			{
+				key: "w",
+				label: "Week",
+				spent: sumSince(records, Math.max(wStart, rollout)),
+				limit: dailyPace * 7,
+				pace: true,
+				resetsAt: wStart + 7 * DAY_MS,
+			},
 		],
 		session: sumSession(records, sessionId),
 	};
@@ -287,7 +306,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("budget", {
-		description: "Show estimated spend per day, week and month against your limits",
+		description: "Show estimated spend against the monthly budget and the day and week pace",
 		handler: async (_args, ctx) => {
 			reload(ctx);
 			const totals = computeTotals(config, ctx.sessionManager.getSessionId());
