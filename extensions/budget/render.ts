@@ -63,17 +63,26 @@ export function shortEur(value: number): string {
 	return String(Math.round(v));
 }
 
-export const FOOTER_CELLS = 3;
+export const HEADLINE_CELLS = 10;
+export const GUARDRAIL_CELLS = 3;
 
-/** Footer: `~€ d ▰▱▱ 18/50  w ▰▱▱ 24/150  m ▱▱▱ 25/600 · s 3.60` */
+function cell(period: Period, cells: number, p: Painter): string {
+	const color = levelColor(period.spent, period.limit);
+	const amount = p.fg(color, shortEur(period.spent)) + p.fg("muted", `/${shortEur(period.limit)}`);
+	return `${p.fg("muted", period.key)} ${bar(period.spent, period.limit, cells, p)} ${amount}`;
+}
+
+/**
+ * Footer: monthly headline first, then the day and week guardrails after a divider.
+ * Periods are ordered month, day, week (see computeTotals).
+ * `~€ m ▰▱▱▱▱▱▱▱▱▱ 25/500 │ d ▰▰▱ 18/25  w ▰▱▱ 24/125 · s 3.60`
+ */
 export function renderFooter(t: Totals, p: Painter): string {
-	const parts = t.periods.map((period) => {
-		const color = levelColor(period.spent, period.limit);
-		const amount = p.fg(color, shortEur(period.spent)) + p.fg("muted", `/${shortEur(period.limit)}`);
-		return `${p.fg("muted", period.key)} ${bar(period.spent, period.limit, FOOTER_CELLS, p)} ${amount}`;
-	});
+	const [headline, ...guardrails] = t.periods;
+	const head = cell(headline, HEADLINE_CELLS, p);
+	const rails = guardrails.map((period) => cell(period, GUARDRAIL_CELLS, p)).join("  ");
 	const session = `${p.fg("muted", "s")} ${p.fg("text", t.session.toFixed(2))}`;
-	return `${p.fg("muted", "~€")} ${parts.join("  ")} ${p.fg("dim", "·")} ${session}`;
+	return `${p.fg("muted", "~€")} ${head} ${p.fg("dim", "│")} ${rails} ${p.fg("dim", "·")} ${session}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

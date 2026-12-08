@@ -7,9 +7,9 @@ import { filledCells, levelFor, plainPainter, renderFooter, renderOverlay, short
 
 const totals: Totals = {
 	periods: [
-		{ key: "d", label: "Day", spent: 17.98, limit: 50, resetsAt: Date.UTC(2026, 10, 24) },
-		{ key: "w", label: "Week", spent: 24.35, limit: 150, resetsAt: Date.UTC(2026, 10, 26) },
-		{ key: "m", label: "Month", spent: 24.63, limit: 600, resetsAt: Date.UTC(2026, 11, 1) },
+		{ key: "m", label: "Month", spent: 24.63, limit: 500, resetsAt: Date.UTC(2026, 11, 1) },
+		{ key: "d", label: "Day", spent: 17.98, limit: 25, resetsAt: Date.UTC(2026, 10, 24) },
+		{ key: "w", label: "Week", spent: 24.35, limit: 125, resetsAt: Date.UTC(2026, 10, 26) },
 	],
 	session: 3.6,
 };
@@ -41,14 +41,17 @@ test("shortEur", () => {
 	assert.equal(shortEur(-1), "0");
 });
 
-test("footer: compact format", () => {
-	assert.equal(renderFooter(totals, plainPainter), "~€ d ▰▱▱ 18/50  w ▰▱▱ 24/150  m ▰▱▱ 25/600 · s 3.60");
+test("footer: monthly headline, then day and week guardrails", () => {
+	assert.equal(
+		renderFooter(totals, plainPainter),
+		"~€ m ▰▱▱▱▱▱▱▱▱▱ 25/500 │ d ▰▰▱ 18/25  w ▰▱▱ 24/125 · s 3.60",
+	);
 });
 
 test("overlay: rows, percentages, resets", () => {
 	const text = renderOverlay(totals, plainPainter).join("\n");
-	assert.match(text, /Day {5}▰▰▰▰▱▱▱▱▱▱ {2}€17\.98 \/ €50 +36% {2}resets 00:00 UTC/);
-	assert.match(text, /Week .*€24\.35 \/ €150 +16% {2}resets Thu/);
-	assert.match(text, /Month .*€24\.63 \/ €600 +4% {2}resets Dec 1/);
+	assert.match(text, /Month .*€24\.63 \/ €500 +5% {2}resets Dec 1/);
+	assert.match(text, /Day {5}▰{7}▱{3} {2}€17\.98 \/ €25 +72% {2}resets 00:00 UTC/);
+	assert.match(text, /Week .*€24\.35 \/ €125 +19% {2}resets Thu/);
 	assert.match(text, /Session +€3\.60/);
 });

@@ -1,6 +1,8 @@
 // Budget estimator.
 // Estimates EUR spend from token usage on this machine and shows it in the footer:
-//   budget day €X/€40 · week €Y/€92 · month €Z/€400 (est)
+//   ~€ m ▰▱▱… 25/500 │ d ▰▰▱ 18/25  w ▰▱▱ 24/125 · s 3.60
+// The monthly budget is the headline. Day and week are guardrails: pacing limits you set
+// yourself, not provider limits.
 //
 // Configuration: ~/.pi/agent/budget.json (optional). Missing or invalid values fall back
 // to the defaults below. The file is re-read on each session start and each assistant reply.
@@ -201,9 +203,8 @@ function computeTotals(config: BudgetConfig, sessionId: string): Totals {
 	const mStart = monthStart(now);
 	const { dailyEur, weeklyEur, monthlyEur } = config.limits;
 	return {
+		// Ordered month, day, week: the footer leads with the first entry.
 		periods: [
-			{ key: "d", label: "Day", spent: sumSince(records, Math.max(dStart, rollout)), limit: dailyEur, resetsAt: dStart + DAY_MS },
-			{ key: "w", label: "Week", spent: sumSince(records, Math.max(wStart, rollout)), limit: weeklyEur, resetsAt: wStart + 7 * DAY_MS },
 			{
 				key: "m",
 				label: "Month",
@@ -211,6 +212,8 @@ function computeTotals(config: BudgetConfig, sessionId: string): Totals {
 				limit: monthlyEur,
 				resetsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
 			},
+			{ key: "d", label: "Day", spent: sumSince(records, Math.max(dStart, rollout)), limit: dailyEur, resetsAt: dStart + DAY_MS },
+			{ key: "w", label: "Week", spent: sumSince(records, Math.max(wStart, rollout)), limit: weeklyEur, resetsAt: wStart + 7 * DAY_MS },
 		],
 		session: sumSession(records, sessionId),
 	};
